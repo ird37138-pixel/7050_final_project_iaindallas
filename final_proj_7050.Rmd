@@ -1,0 +1,259 @@
+---
+title: "Final Project 7050"
+author: "Iain Dallas"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    theme: cosmo
+    toc: true
+    toc_float: true
+    number_sections: true
+  pdf_document:
+    toc: true
+  word_document:
+    toc: true
+---
+
+```{=html}
+<style>
+h1.title, .author, .date {
+  text-align: center;
+}
+</style>
+```
+
+```{r setup, include=FALSE, message = FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+```
+
+```{r load packages, message=FALSE}
+library(here)
+library(tidyverse)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(here)
+library(janitor)
+library(tidyverse)
+library(stringr)
+library(flextable)
+library(lubridate)
+library(readxl)
+library(knitr)
+```
+
+
+### Introduction
+Today I will be working with a data set I have collected myself for my graduate research. I have taken oak tree growth data across eight months, and will be giving a showcase on the data I have transcribed thus far, months 1-3. I began measurements on these oaks on March 1, and burnt them at the end of March, and in May. Essentially, I measured leafless oak trees during march, burn a group of these leafless oaks at the end of march, measured them in April when most had leaves, and then measured and burnt again in May. This file will walk through some of the introductory analyses I am interested while showcasing some of the skills I have learned this semester. There will be trees that have NA's in successive months because i also harvest them for chemical testing, which is not included for this class project. No citations for data necessary unless i want to include myself, Iain Dallas, or the Johnson Tree physiology Lab at UGA's Warnell school of Forestry and Natural resources. All data collected by Iain Dallas.
+
+
+### Read in files
+```{R}
+treemetadata <- read_excel(
+  "C:/Users/iaind/OneDrive/Desktop/classes/FANR7050/data/sample_data_5050_final_proj_dallas.xlsx",
+  sheet = "treemetadata")
+#This contains some initial data about the samples upon first measuring them, as well as tree metadata.
+
+treedata <- read_excel(
+  "C:/Users/iaind/OneDrive/Desktop/classes/FANR7050/data/sample_data_5050_final_proj_dallas.xlsx",
+  sheet = "Treedata")
+#this contains all the allometry measurements across the three months. this is mostly what we are interested in. 
+```
+
+### Check for errors
+```{r}
+str(treemetadata)
+summary(treemetadata)
+#Looks good to me. 
+#lets define the columns: tree number, species is either red or white oak, ERC is exposed root collar, bud count is the initial buds when first measured, same for branch count, initial scars details any surface damage at the start of the measuring period, and treatment represents what month that tree is to be burned or if it a control. more can be learned from these numbers when considering the tree data sheet. height is in inches and GLD is ground line diameter in inches.
+
+str(treedata)
+summary(treedata)
+#The columns here are very similar to the metadata sheet. there is ID, species, and GLD and height. since this data is in long form, it also has the month identifier for repeated measurements across month 1-3 of each ID. It also has a treatment number column, but also has it connected to the treatment_group column which tells you which number is which group (1 is March burn, two is May burn, 3 is August burn, and four is control). There is the leaf out column which tracks when leaves emerge across repeated measurements, as well as the burn and harvested columns, which track with the arguments "yes" or "no" whether the individual has been harvested or burnt across repeated measurements. comments detail information not able to be easily categorized into codified data systems.
+
+#I'm noticing two problems. One, height and GLD are characters. Two, the GLD column data got imported with a lot of unnecessary decimals. I will limit this to three.
+treedata$Height <- as.numeric(treedata$Height)
+treedata$GLD <- as.numeric(treedata$GLD)
+treedata$GLD <- round(treedata$GLD, 3)
+#after doing this, I noticed the height had way more decimal places than i have degree of accuracy measuring. i will limit to one decimal place
+treedata$Height <- round(treedata$Height, 1)
+
+sum(is.na(treedata$Height))
+sum(is.na(treedata$GLD))
+unique(treedata$Height[is.na(as.numeric(treedata$Height))])
+unique(treedata$GLD[is.na(as.numeric(treedata$GLD))])
+#this ensures that all NA's from the NA introduced by coercion warning are proper ones i want. remember, we are removing trees for chemical analysis at each time step, so some NA's are expected.
+
+#now i can properly check the range of values fo the numeric classes in the treedata. These are small trees, so they should all be under 150in height, but not under 10in height and all under 3.0in GLD.
+range(treedata$Height, na.rm = TRUE)
+range(treedata$GLD, na.rm = TRUE)
+#I have noticed some apparent errors in my data entry for the height, as there should be no trees <10in. lets find those out and fix them.
+treedata %>%
+  filter(Height < 10)
+#Three distinct lines where the errors are present (162, 164, and 165). i cant really tell because i limited the decimal places on the height but i'm suspecting i accidentally entered the GLD information twice, once in the proper place and once in the height column. we can directly fix this by calling on the ID and month and readjusting the heights. I went back and saw it was a data entry error, so i have the correct heights. lets add those in.
+
+treedata$Height[treedata$ID == 162 & treedata$Month == 3] <- 40.5
+treedata$Height[treedata$ID == 164 & treedata$Month == 3] <- 47
+treedata$Height[treedata$ID == 165 & treedata$Month == 3] <- 67
+#Lets run our range test before and see if its fixed
+
+range(treedata$Height, na.rm = TRUE)
+#Looks good now.
+```
+
+###Joins/ adding data sets
+```{r}
+#Now, we will join the metadata to the tree data set. There's not truly much use to this right now, other than to get the Exposed root collar (ERC), bud count, branch count, and scars on to the same data set. the nature of this data entry required the treatment group, burn status, and harvest status on the tree data sheet.
+
+combined_data <- treedata %>%
+  left_join(
+    treemetadata %>%
+      select(
+        Tree_ID,
+        ERC,
+        Bud_count,
+        Branch_Count,
+        Initial_Scars,
+        Initial_height,
+        initial_gld
+      ),
+    by = c("ID" = "Tree_ID"))
+```
+
+### Some Introductory exploration/ fulfilling requirements
+```{r}
+#I am going to make a function to add SD to my summaries
+se <- function(x) {
+  sd(x, na.rm = TRUE) /
+    sqrt(sum(!is.na(x)))}
+
+combined_data %>%
+  group_by(Treatment_Group) %>%
+  summarise(
+    Mean_Height = mean(Height, na.rm = TRUE),
+    SE_Height = se(Height))
+#Works like a charm.
+
+#I'm also going to use a simple if statement to produce a column classifying sapling by initial size. basically just if they are bigger than the median height at start they are big and if no they are small. hopefully this counts for the if statement.
+median_height <- median(
+  combined_data$Initial_height,
+  na.rm = TRUE)
+combined_data <- combined_data %>%
+  mutate(
+    Size_Class = ifelse(
+      Initial_height > median_height,
+      "Large",
+      "Small"))
+
+#I am going to go ahead and make the month category a factor so that it presents in the right order.
+combined_data$Treatment_Group <- factor(
+  combined_data$Treatment_Group,
+  levels = c(
+    "Control_NSC",
+    "March_Burn",
+    "May_Burn",
+    "August_Burn"))
+
+species_month_summary <- combined_data %>%
+  group_by(Species, Month) %>%
+  summarise(
+    n = n(),
+    Mean_Height = round(mean(Height, na.rm = TRUE), 1),
+    SD_Height = round(sd(Height, na.rm = TRUE), 1),
+    Mean_GLD = round(mean(GLD, na.rm = TRUE), 2),
+    SD_GLD = round(sd(GLD, na.rm = TRUE), 2),
+    .groups = "drop")
+species_month_summary
+kable(species_month_summary,
+  caption = "Summary of height and GLD measurements by species and month")
+#This gives an introductory table of the mean heights and weights of the two species across the months.
+
+#We can also look at averages from burnt and un-burnt groups. We can also make some easy figures from these. We will need to convert months to their actual names first.
+combined_data <- combined_data %>%
+  mutate(
+    Month = factor(
+      Month,
+      levels = c(1, 2, 3),
+      labels = c("March", "April", "May")))
+
+#Now we can summarize
+height_burn_summary <- combined_data %>%
+  group_by(Treatment_Group, Month) %>%
+  summarise(
+    Mean_Height = round(mean(Height, na.rm = TRUE), 1),
+    SD_Height = round(sd(Height, na.rm = TRUE), 1),
+    .groups = "drop")
+height_burn_summary %>%
+  kable(
+    caption = "Mean Height by Treatment Group and Month")
+
+gld_burn_summary <- combined_data %>%
+  group_by(Treatment_Group, Month) %>%
+  summarise(
+    Mean_GLD = round(mean(GLD, na.rm = TRUE), 3),
+    SD_GLD = round(sd(GLD, na.rm = TRUE), 3),
+    .groups = "drop")
+gld_burn_summary %>%
+  kable(
+    caption = "Mean GLD by Treatment Group and Month")
+
+ggplot(height_burn_summary,
+       aes(x = Month,
+           y = Mean_Height,
+           color = Treatment_Group,
+           group = Treatment_Group)) +
+  geom_line(size = 1.2) +
+  geom_point(size = 3) +
+  theme_classic() +
+  labs(
+    title = "Mean Height by Treatment Group Across Months",
+    x = "Month",
+    y = "Mean Height (cm)",
+    color = "Treatment")
+
+ggplot(gld_burn_summary,
+       aes(x = Month,
+           y = Mean_GLD,
+           color = Treatment_Group,
+           group = Treatment_Group)) +
+  geom_line(size = 1.2) +
+  geom_point(size = 3) +
+  theme_classic() +
+  labs(
+    title = "Mean Ground Line Diameter by Treatment Group Across Months",
+    x = "Month",
+    y = "Mean GLD (mm)",
+    color = "Treatment")
+
+
+#We can also add a column showing the growth. Plots for this would look weird since there is only two months of growth data (first doesnt count). but we can try to make one.
+combined_data <- combined_data %>%
+  arrange(ID, Month) %>%
+  group_by(ID) %>%
+  mutate(
+    Height_Growth = Height - lag(Height)
+  ) %>%
+  ungroup()
+
+combined_data <- combined_data %>%
+  arrange(ID, Month) %>%
+  group_by(ID) %>%
+  mutate(
+    GLD_Growth = GLD - lag(GLD)
+  ) %>%
+  ungroup()
+
+ggplot(combined_data,
+       aes(x = Treatment_Group,
+           y = Height_Growth,
+           fill = Species)) +
+  geom_boxplot() +
+  theme_classic() +
+  labs(
+    title = "Height Growth by Species and Fire Treatment",
+    x = "Treatment Group",
+    y = "Growth (cm)",
+    fill = "Species")
+#This shows the actual growth of the species across months by treatment. not much to see yet. more will be seen as the other 5 months are added.
+```
+
