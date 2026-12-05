@@ -13,7 +13,7 @@ included files:
 data/
 ├── sample_data_5050_final_proj_dallas.xlsx
 ├── final_proj_7050.Rmd
-├── final_proj_7050.html
+├── READEME.md
 └── README_final_proj_7050.rmd
 
 All used packages:
