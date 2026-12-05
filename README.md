@@ -1,5 +1,5 @@
 # 7050_final_project_iaindallas
-This includes the R-file, sample data, and readMe file for the FANR 7050 data management and reproducible sciences class final project, as well as their HTML outputs.
+This includes the R-file, sample data, and readMe file for the FANR 7050 data management and reproducible sciences class final project.
 This README may be redudant, as all its information is contained on the files provided.
 
 
